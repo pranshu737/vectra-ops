@@ -1,0 +1,2756 @@
+<!DOCTYPE html>
+<html lang="en" data-cam="topo">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>VECTRA // OPS — Tactical UAV Flight Simulation</title>
+<style>
+  /* ==========================================================================
+     DESIGN TOKENS — SWISS INDUSTRIAL / ARCHITECTURAL DIORAMA
+     ========================================================================== */
+  :root,
+  [data-cam="topo"] {
+    --hud-bg: rgba(250, 249, 245, 0.90);
+    --hud-bg-solid: #FAF9F5;
+    --hud-subtle: rgba(235, 232, 223, 0.85);
+    --hud-border: rgba(24, 26, 29, 0.16);
+    --hud-border-strong: rgba(24, 26, 29, 0.34);
+    --ink: #141619;
+    --ink-muted: #5F6368;
+    --ink-faint: #8E9297;
+    --accent: #D9431C;
+    --accent-ink: #FFFFFF;
+    --accent-soft: rgba(217, 67, 28, 0.12);
+    --green: #1B8754;
+    --amber: #C47F12;
+    --danger: #C9352B;
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+    --r: 3px;
+  }
+
+  [data-cam="flir"] {
+    --hud-bg: rgba(18, 22, 27, 0.88);
+    --hud-bg-solid: #12161B;
+    --hud-subtle: rgba(30, 36, 44, 0.88);
+    --hud-border: rgba(236, 238, 240, 0.16);
+    --hud-border-strong: rgba(236, 238, 240, 0.34);
+    --ink: #ECEEF0;
+    --ink-muted: #8C95A0;
+    --ink-faint: #58616C;
+    --accent: #FF9F2E;
+    --accent-ink: #12161B;
+    --accent-soft: rgba(255, 159, 46, 0.15);
+    --green: #38C172;
+    --amber: #FFB03B;
+    --danger: #F05252;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100vw;
+    height: 100dvh;
+    overflow: hidden;
+    background: #141619;
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 1.35;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+  svg.ico {
+    width: 13px;
+    height: 13px;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    fill: none;
+    stroke-linecap: square;
+    stroke-linejoin: miter;
+    flex-shrink: 0;
+  }
+
+  /* ==========================================================================
+     FULL-BLEED VIEWPORT CANVAS
+     ========================================================================== */
+  #gameCanvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100dvh;
+    display: block;
+    touch-action: none;
+    cursor: crosshair;
+  }
+
+  /* ==========================================================================
+     FLOATING MATTE HUD CARDS
+     ========================================================================== */
+  .hud-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  .hud-card {
+    background: var(--hud-bg);
+    border: 1px solid var(--hud-border);
+    border-radius: var(--r);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    pointer-events: auto;
+  }
+
+  /* TOP-LEFT: OPERATION & OBJECTIVE TRACKER */
+  .hud-tl {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    width: 248px;
+    padding: 9px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .op-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--hud-border);
+    padding-bottom: 5px;
+  }
+
+  .op-id {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: var(--accent);
+  }
+
+  .op-stats {
+    display: flex;
+    gap: 10px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--ink-muted);
+  }
+
+  .op-stats strong { color: var(--ink); font-weight: 700; }
+
+  .obj-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .obj-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--ink);
+  }
+
+  .obj-item.done {
+    color: var(--ink-muted);
+    text-decoration: line-through;
+  }
+
+  .obj-box {
+    width: 10px;
+    height: 10px;
+    margin-top: 2px;
+    border: 1px solid var(--hud-border-strong);
+    border-radius: 1px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+  }
+
+  .obj-item.done .obj-box {
+    background: var(--green);
+    border-color: var(--green);
+  }
+
+  .obj-item.done .obj-box::after {
+    content: "";
+    width: 4px;
+    height: 4px;
+    background: #fff;
+  }
+
+  /* Free Flight Wind Controls (visible only in Sandbox) */
+  .sandbox-bar {
+    display: none;
+    flex-direction: column;
+    gap: 5px;
+    padding-top: 6px;
+    border-top: 1px solid var(--hud-border);
+  }
+
+  .sandbox-bar.visible { display: flex; }
+
+  .sb-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--ink-muted);
+  }
+
+  .sb-row input[type="range"] {
+    flex: 1;
+    accent-color: var(--accent);
+    height: 2px;
+  }
+
+  /* TOP-CENTER: COMPASS, WIND, MODE, CAMERA */
+  .hud-tc {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+  }
+
+  .compass-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 168px;
+  }
+
+  .compass-val {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--ink);
+  }
+
+  #compassCanvas {
+    width: 168px;
+    height: 16px;
+    display: block;
+  }
+
+  .v-div {
+    width: 1px;
+    height: 22px;
+    background: var(--hud-border);
+  }
+
+  .wind-pill {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--ink-muted);
+    white-space: nowrap;
+  }
+
+  .wind-pill strong { color: var(--ink); }
+
+  .wind-arrow {
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--hud-border-strong);
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: var(--accent);
+  }
+
+  .seg-group {
+    display: inline-flex;
+    border: 1px solid var(--hud-border);
+    border-radius: var(--r);
+    overflow: hidden;
+  }
+
+  .seg-btn {
+    background: transparent;
+    border: none;
+    border-right: 1px solid var(--hud-border);
+    color: var(--ink-muted);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    padding: 4px 8px;
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+  }
+
+  .seg-btn:last-child { border-right: none; }
+  .seg-btn:hover { color: var(--ink); background: var(--hud-subtle); }
+  .seg-btn.active { background: var(--ink); color: var(--hud-bg-solid); }
+
+  .cam-btn {
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--hud-border-strong);
+    border-radius: var(--r);
+    background: transparent;
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .cam-btn.flir-on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  /* TOP-RIGHT: UTILITY ACTIONS */
+  .hud-tr {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 5px;
+  }
+
+  .icon-btn {
+    height: 26px;
+    padding: 0 8px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--r);
+    color: var(--ink-muted);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    transition: border-color 0.12s, color 0.12s, background 0.12s;
+  }
+
+  .icon-btn:hover { color: var(--ink); background: var(--hud-subtle); }
+  .icon-btn.active { border-color: var(--hud-border-strong); color: var(--ink); background: var(--hud-subtle); }
+
+  /* BOTTOM-LEFT: CIRCULAR TACTICAL RADAR */
+  .hud-bl {
+    position: absolute;
+    bottom: 14px;
+    left: 14px;
+    padding: 6px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+  }
+
+  #radarCanvas {
+    width: 132px;
+    height: 132px;
+    border-radius: 50%;
+    display: block;
+  }
+
+  /* BOTTOM-CENTER: AVIONICS TELEMETRY BAR + SMART PROMPT */
+  .hud-bc-wrap {
+    position: absolute;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    pointer-events: none;
+  }
+
+  .smart-prompt {
+    padding: 4px 11px;
+    background: var(--ink);
+    color: var(--hud-bg-solid);
+    border-radius: var(--r);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity 0.15s, transform 0.15s;
+    white-space: nowrap;
+  }
+
+  .smart-prompt.visible { opacity: 1; transform: translateY(0); }
+  .smart-prompt.warn { background: var(--accent); color: var(--accent-ink); }
+
+  .hud-bc {
+    display: flex;
+    align-items: stretch;
+    padding: 6px 10px;
+    gap: 12px;
+  }
+
+  .telem-item {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 68px;
+  }
+
+  .t-k {
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    color: var(--ink-muted);
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .t-v {
+    font-family: var(--font-mono);
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    align-items: baseline;
+    gap: 2px;
+  }
+
+  .t-u { font-size: 9px; font-weight: 500; color: var(--ink-muted); }
+
+  .mini-bar {
+    height: 3px;
+    width: 100%;
+    background: var(--hud-border);
+    margin-top: 2px;
+    overflow: hidden;
+  }
+
+  .mini-bar > div {
+    height: 100%;
+    width: 100%;
+    background: var(--green);
+    transition: width 0.12s linear;
+  }
+
+  .quick-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding-left: 8px;
+    border-left: 1px solid var(--hud-border);
+  }
+
+  .qa-btn {
+    height: 28px;
+    padding: 0 9px;
+    background: transparent;
+    border: 1px solid var(--hud-border-strong);
+    border-radius: var(--r);
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .qa-btn:hover { background: var(--hud-subtle); }
+  .qa-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .qa-btn.active { background: var(--ink); border-color: var(--ink); color: var(--hud-bg-solid); }
+
+  /* BOTTOM-RIGHT: ZOOM CONTROLS */
+  .hud-br {
+    position: absolute;
+    bottom: 14px;
+    right: 14px;
+    display: inline-flex;
+    overflow: hidden;
+  }
+
+  .zoom-btn {
+    width: 28px;
+    height: 28px;
+    background: transparent;
+    border: none;
+    border-right: 1px solid var(--hud-border);
+    color: var(--ink-muted);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+
+  .zoom-btn:last-child { border-right: none; }
+  .zoom-btn:hover { color: var(--ink); background: var(--hud-subtle); }
+
+  /* ==========================================================================
+     VIRTUAL MODE-2 JOYSTICKS
+     ========================================================================== */
+  .sticks-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 12;
+    display: none;
+  }
+
+  .sticks-layer.visible { display: block; }
+
+  .stick-pad {
+    position: absolute;
+    bottom: 92px;
+    width: 112px;
+    height: 112px;
+    border-radius: 50%;
+    background: var(--hud-bg);
+    border: 1px solid var(--hud-border-strong);
+    pointer-events: auto;
+    touch-action: none;
+    display: grid;
+    place-items: center;
+  }
+
+  .stick-pad::before, .stick-pad::after {
+    content: "";
+    position: absolute;
+    background: var(--hud-border);
+    pointer-events: none;
+  }
+
+  .stick-pad::before { width: 1px; height: 100%; }
+  .stick-pad::after  { height: 1px; width: 100%; }
+  .stick-pad.left  { left: 162px; }
+  .stick-pad.right { right: 24px; }
+
+  .stick-knob {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--ink);
+    border: 2px solid var(--hud-bg-solid);
+    position: relative;
+    z-index: 2;
+    pointer-events: none;
+  }
+
+  .stick-cap {
+    position: absolute;
+    bottom: -17px;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    color: var(--ink-muted);
+    background: var(--hud-bg);
+    padding: 1px 5px;
+    border-radius: 2px;
+  }
+
+  /* ==========================================================================
+     SWISS-EDITORIAL OVERLAYS (MISSION SELECT, DEBRIEF, CONTROLS)
+     ========================================================================== */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(16, 18, 22, 0.56);
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
+    z-index: 40;
+    display: none;
+    place-items: center;
+    padding: 16px;
+  }
+
+  .modal-backdrop.open { display: grid; }
+
+  .modal-sheet {
+    width: min(820px, 96vw);
+    max-height: 90dvh;
+    overflow-y: auto;
+    background: var(--hud-bg-solid);
+    border: 1px solid var(--hud-border-strong);
+    border-radius: var(--r);
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .sheet-hdr {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--hud-border);
+    padding-bottom: 10px;
+  }
+
+  .sheet-title {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .sheet-title h1 {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: var(--ink);
+  }
+
+  .sheet-title span {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    color: var(--ink-muted);
+  }
+
+  .ops-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 10px;
+  }
+
+  .op-card {
+    border: 1px solid var(--hud-border);
+    border-radius: var(--r);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    cursor: pointer;
+    background: transparent;
+    text-align: left;
+    color: var(--ink);
+    transition: border-color 0.12s, background 0.12s;
+  }
+
+  .op-card:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .op-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 10px;
+  }
+
+  .op-tag {
+    padding: 1px 5px;
+    border: 1px solid var(--hud-border-strong);
+    border-radius: 2px;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    color: var(--ink-muted);
+  }
+
+  .op-card h3 {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+
+  .op-card p {
+    font-size: 11px;
+    color: var(--ink-muted);
+    line-height: 1.45;
+    flex: 1;
+  }
+
+  .op-card-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 6px;
+    border-top: 1px solid var(--hud-border);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--ink-muted);
+  }
+
+  .rank-pill {
+    font-weight: 700;
+    color: var(--accent);
+  }
+
+  /* Debrief Layout */
+  .debrief-body {
+    display: grid;
+    grid-template-columns: 1fr 220px;
+    gap: 16px;
+    align-items: start;
+  }
+
+  .score-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+
+  .score-table td {
+    padding: 6px 0;
+    border-bottom: 1px solid var(--hud-border);
+    color: var(--ink-muted);
+  }
+
+  .score-table td:last-child {
+    text-align: right;
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  .score-table tr.total td {
+    border-bottom: none;
+    padding-top: 10px;
+    font-size: 14px;
+    color: var(--ink);
+  }
+
+  .debrief-right {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .rank-badge {
+    width: 72px;
+    height: 72px;
+    border: 2px solid var(--accent);
+    border-radius: var(--r);
+    display: grid;
+    place-items: center;
+    font-family: var(--font-mono);
+    font-size: 36px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+
+  #traceCanvas {
+    width: 220px;
+    height: 160px;
+    border: 1px solid var(--hud-border);
+    border-radius: var(--r);
+    background: var(--hud-subtle);
+  }
+
+  .sheet-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--hud-border);
+  }
+
+  .keys-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 20px;
+    font-size: 11px;
+  }
+
+  .key-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 5px 0;
+    border-bottom: 1px solid var(--hud-border);
+    color: var(--ink-muted);
+  }
+
+  .key-row strong {
+    font-family: var(--font-mono);
+    color: var(--ink);
+  }
+
+  @media (max-width: 860px) {
+    .hud-tc { top: auto; bottom: 84px; }
+    .hud-bl { display: none; }
+    .debrief-body { grid-template-columns: 1fr; }
+    .stick-pad.left { left: 16px; }
+    .keys-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas" aria-label="VECTRA OPS 2.5D UAV Simulation"></canvas>
+
+<!-- FLOATING MATTE HUD LAYER -->
+<div class="hud-layer">
+  <!-- TOP-LEFT: OPERATION TRACKER -->
+  <div class="hud-card hud-tl">
+    <div class="op-header">
+      <span class="op-id" id="hudOpId">OP 01 // MEDEVAC</span>
+      <div class="op-stats">
+        <span>T <strong id="hudTimer">00:00</strong></span>
+        <span>PTS <strong id="hudScore">0</strong></span>
+      </div>
+    </div>
+    <div class="obj-list" id="hudObjectives"></div>
+    <div class="sandbox-bar" id="sandboxBar">
+      <div class="sb-row">
+        <span>WIND</span>
+        <input type="range" id="sbWindSpd" min="0" max="12" step="0.5" value="3" />
+        <strong id="sbWindSpdVal">3.0m/s</strong>
+      </div>
+      <div class="sb-row">
+        <span>DIR</span>
+        <input type="range" id="sbWindDir" min="0" max="359" step="5" value="60" />
+        <strong id="sbWindDirVal">060°</strong>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOP-CENTER: COMPASS, WIND, MODE, CAMERA -->
+  <div class="hud-card hud-tc">
+    <div class="compass-box">
+      <div class="compass-val" id="hudHdg">000° N</div>
+      <canvas id="compassCanvas"></canvas>
+    </div>
+    <div class="v-div"></div>
+    <div class="wind-pill">
+      <div class="wind-arrow">
+        <svg class="ico" id="hudWindArrow" viewBox="0 0 16 16" style="width:11px;height:11px"><path d="M8 13V3M8 3L5 6M8 3L11 6"/></svg>
+      </div>
+      <span><strong id="hudWindSpd">3.0</strong> m/s</span>
+    </div>
+    <div class="v-div"></div>
+    <div class="seg-group" id="modeGroup">
+      <button class="seg-btn active" data-mode="GPS">GPS</button>
+      <button class="seg-btn" data-mode="SPORT">SPORT</button>
+      <button class="seg-btn" data-mode="ACRO">ACRO</button>
+    </div>
+    <button class="cam-btn" id="btnCamToggle" title="Toggle Optical / FLIR Thermal [V]">
+      <svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/></svg>
+      <span id="lblCamMode">TOPO</span>
+    </button>
+  </div>
+
+  <!-- TOP-RIGHT: UTILITY BAR -->
+  <div class="hud-card hud-tr">
+    <button class="icon-btn" id="btnAudio" title="Toggle Rotor & Avionics Audio">
+      <svg class="ico" viewBox="0 0 16 16"><path d="M2.5 6h3l3.5-3v10l-3.5-3h-3z"/><path d="M11.5 5.5a3.5 3.5 0 0 1 0 5"/></svg>
+      <span>AUDIO</span>
+    </button>
+    <button class="icon-btn" id="btnSticks" title="Toggle Virtual Joysticks">
+      <svg class="ico" viewBox="0 0 16 16"><circle cx="5" cy="8" r="3"/><circle cx="11" cy="8" r="3"/></svg>
+      <span>STICKS</span>
+    </button>
+    <button class="icon-btn" id="btnControls" title="Controls Legend">
+      <svg class="ico" viewBox="0 0 16 16"><rect x="1.5" y="4" width="13" height="8" rx="1"/><path d="M4.5 7h1M7.5 7h1M10.5 7h1M5.5 9.5h5"/></svg>
+    </button>
+    <button class="icon-btn" id="btnRestart" title="Quick Restart Operation">
+      <svg class="ico" viewBox="0 0 16 16"><path d="M3.5 8a4.5 4.5 0 1 0 1.3-3.2L3.5 6M3.5 3v3h3"/></svg>
+    </button>
+    <button class="icon-btn active" id="btnMissions" title="Operations Menu [ESC]">
+      <svg class="ico" viewBox="0 0 16 16"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>
+      <span>OPS</span>
+    </button>
+  </div>
+
+  <!-- BOTTOM-LEFT: CIRCULAR TACTICAL RADAR -->
+  <div class="hud-card hud-bl">
+    <canvas id="radarCanvas" width="264" height="264"></canvas>
+  </div>
+
+  <!-- BOTTOM-CENTER: AVIONICS BAR + SMART PROMPT -->
+  <div class="hud-bc-wrap">
+    <div class="smart-prompt" id="smartPrompt">PRESS [T] OR TAKE OFF TO ARM MOTORS</div>
+    <div class="hud-card hud-bc">
+      <div class="telem-item">
+        <div class="t-k"><span>ALT MSL</span><span id="hudAgl">AGL 0.0m</span></div>
+        <div class="t-v"><span id="hudAlt">0.0</span><span class="t-u">m</span></div>
+        <div class="mini-bar"><div id="barClearance"></div></div>
+      </div>
+      <div class="telem-item">
+        <div class="t-k"><span>AIRSPD</span><span id="hudVz">0.0 m/s</span></div>
+        <div class="t-v"><span id="hudSpd">0.0</span><span class="t-u">km/h</span></div>
+      </div>
+      <div class="telem-item">
+        <div class="t-k"><span>BATTERY</span><span id="hudPayloadTag">NO LOAD</span></div>
+        <div class="t-v"><span id="hudBatt">100</span><span class="t-u">%</span></div>
+        <div class="mini-bar"><div id="barBatt"></div></div>
+      </div>
+      <div class="telem-item">
+        <div class="t-k"><span>HULL</span><span id="hudStateTag">STBY</span></div>
+        <div class="t-v"><span id="hudHull">100</span><span class="t-u">%</span></div>
+        <div class="mini-bar"><div id="barHull"></div></div>
+      </div>
+      <div class="quick-actions">
+        <button class="qa-btn primary" id="btnTakeoff">TAKE OFF</button>
+        <button class="qa-btn" id="btnWinch" title="Attach/Release Payload [G]">WINCH</button>
+        <button class="qa-btn" id="btnRth" title="Auto Return-to-Home [H]">RTH</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BOTTOM-RIGHT: ZOOM -->
+  <div class="hud-card hud-br">
+    <button class="zoom-btn" id="btnZoomIn" title="Zoom In (+)">
+      <svg class="ico" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>
+    </button>
+    <button class="zoom-btn" id="btnZoomOut" title="Zoom Out (-)">
+      <svg class="ico" viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg>
+    </button>
+  </div>
+</div>
+
+<!-- VIRTUAL MODE-2 JOYSTICKS -->
+<div class="sticks-layer" id="sticksLayer">
+  <div class="stick-pad left" id="stickLeft">
+    <div class="stick-knob" id="knobLeft"></div>
+    <span class="stick-cap">ALT / YAW</span>
+  </div>
+  <div class="stick-pad right" id="stickRight">
+    <div class="stick-knob" id="knobRight"></div>
+    <span class="stick-cap">MOVE X / Y</span>
+  </div>
+</div>
+
+<!-- OPERATIONS BRIEFING MODAL -->
+<div class="modal-backdrop open" id="modalOps">
+  <div class="modal-sheet">
+    <div class="sheet-hdr">
+      <div class="sheet-title">
+        <h1>VECTRA // OPS</h1>
+        <span>TACTICAL 2.5D UAV FLIGHT SIMULATION</span>
+      </div>
+      <button class="qa-btn" id="btnCloseOps">RESUME [ESC]</button>
+    </div>
+    <div class="ops-grid" id="opsGrid"></div>
+  </div>
+</div>
+
+<!-- POST-MISSION FLIGHT DEBRIEF MODAL -->
+<div class="modal-backdrop" id="modalDebrief">
+  <div class="modal-sheet" style="width:min(640px,94vw);">
+    <div class="sheet-hdr">
+      <div class="sheet-title">
+        <h1 id="debriefTitle">OPERATION COMPLETE</h1>
+        <span id="debriefSub">FLIGHT DEBRIEF</span>
+      </div>
+    </div>
+    <div class="debrief-body">
+      <table class="score-table" id="debriefTable"></table>
+      <div class="debrief-right">
+        <div class="rank-badge" id="debriefRank">S</div>
+        <canvas id="traceCanvas" width="440" height="320"></canvas>
+      </div>
+    </div>
+    <div class="sheet-actions">
+      <button class="qa-btn" id="btnDebriefOps">OPERATIONS</button>
+      <button class="qa-btn primary" id="btnDebriefRetry">FLY AGAIN</button>
+    </div>
+  </div>
+</div>
+
+<!-- CONTROLS LEGEND MODAL -->
+<div class="modal-backdrop" id="modalControls">
+  <div class="modal-sheet" style="width:min(540px,94vw);">
+    <div class="sheet-hdr">
+      <div class="sheet-title">
+        <h1>FLIGHT CONTROLS</h1>
+        <span>DUAL-MAPPED AVIONICS</span>
+      </div>
+      <button class="qa-btn" id="btnCloseControls">CLOSE</button>
+    </div>
+    <div class="keys-grid">
+      <div class="key-row"><span>Move Horizontal</span><strong>W A S D / ARROWS</strong></div>
+      <div class="key-row"><span>Climb / Descend</span><strong>R / F or SHIFT / CTRL</strong></div>
+      <div class="key-row"><span>Manual Yaw</span><strong>Q / E</strong></div>
+      <div class="key-row"><span>Hover Brake</span><strong>SPACE</strong></div>
+      <div class="key-row"><span>Take Off / Auto-Land</span><strong>T</strong></div>
+      <div class="key-row"><span>Winch Attach / Drop</span><strong>G</strong></div>
+      <div class="key-row"><span>Optical / FLIR Thermal</span><strong>V</strong></div>
+      <div class="key-row"><span>Auto Return-to-Home</span><strong>H</strong></div>
+      <div class="key-row"><span>Flight Modes</span><strong>1 GPS · 2 SPORT · 3 ACRO</strong></div>
+      <div class="key-row"><span>Sandbox Waypoint</span><strong>SHIFT + CLICK</strong></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  /* ==========================================================================
+     1. UTILITIES & CONSTANTS
+     ========================================================================== */
+  const $ = id => document.getElementById(id);
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const degToRad = d => (d * Math.PI) / 180;
+  const radToDeg = r => (r * 180) / Math.PI;
+  const normAngle = a => ((a % 360) + 360) % 360;
+  const angleDiff = (t, c) => ((t - c + 540) % 360) - 180;
+  const cardinal = d => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(normAngle(d) / 45) % 8];
+
+  // World bounds: 260m x 190m (x: -130..130, y: -95..95)
+  const WORLD_W = 260, WORLD_H = 190;
+  const HALF_W = 130, HALF_H = 95;
+  const SUN_X = 0.65, SUN_Y = 0.55; // Directional sunlight vector
+
+  const FLIGHT_MODES = {
+    GPS:   { accel: 20, maxSpd: 14, dragLin: 2.2, dragQuad: 0.04, climb: 6.5, windComp: 0.72, mult: 1.00 },
+    SPORT: { accel: 34, maxSpd: 24, dragLin: 1.4, dragQuad: 0.03, climb: 9.5, windComp: 0.45, mult: 1.25 },
+    ACRO:  { accel: 28, maxSpd: 28, dragLin: 0.28, dragQuad: 0.015, climb: 9.0, windComp: 0.00, mult: 1.50 }
+  };
+
+  /* ==========================================================================
+     2. STATIC ARCHITECTURAL WORLD (BUILDINGS, RIVER, BRIDGES, TREES, CORRIDORS)
+     ========================================================================== */
+  const BASE_PAD = { x: -96, y: 54, r: 8, elev: 0 };
+
+  const BUILDINGS = [
+    { id: "HOSP", x: 42, y: -56, w: 30, h: 24, height: 14, hasHelipad: true, hasHvac: true, label: "HOSPITAL 14m" },
+    { id: "TWR1", x: -46, y: -54, w: 18, h: 18, height: 24, hasHelipad: false, hasHvac: true, label: "24m" },
+    { id: "TWR2", x: -16, y: -56, w: 20, h: 16, height: 22, hasHelipad: false, hasHvac: true, label: "22m" },
+    { id: "TWR3", x: -44, y: -14, w: 22, h: 16, height: 18, hasHelipad: false, hasHvac: true, label: "18m" },
+    { id: "TWR4", x: -10, y: -16, w: 18, h: 20, height: 26, hasHelipad: false, hasHvac: true, label: "26m" },
+    { id: "BLK5", x: -82, y: -38, w: 22, h: 18, height: 12, hasHelipad: false, hasHvac: true, label: "12m" },
+    { id: "BLK6", x: -84, y: 8,   w: 20, h: 16, height: 10, hasHelipad: false, hasHvac: false, label: "10m" },
+    { id: "BLK7", x: 18,  y: -12, w: 16, h: 16, height: 16, hasHelipad: false, hasHvac: true, label: "16m" },
+    { id: "BLK8", x: 52,  y: -10, w: 22, h: 18, height: 12, hasHelipad: false, hasHvac: true, label: "12m" },
+    { id: "BLK9", x: -34, y: 42,  w: 24, h: 16, height: 11, hasHelipad: false, hasHvac: false, label: "11m" },
+    { id: "TWR5", x: 86,  y: -48, w: 18, h: 22, height: 20, hasHelipad: false, hasHvac: true, label: "20m" }
+  ];
+
+  // River centerline polyline (flows across lower-right / forest sector)
+  function riverCenterY(x) {
+    return 36 + Math.sin(x * 0.028) * 18 + (x > 20 ? (x - 20) * 0.12 : 0);
+  }
+  const RIVER_HALF_W = 11;
+
+  const BRIDGES = [
+    { x: 14, y: riverCenterY(14) - 13, w: 10, h: 26, elev: 4 },
+    { x: 74, y: riverCenterY(74) - 13, w: 10, h: 26, elev: 4 }
+  ];
+
+  // Urban wind-shear corridors between tall towers
+  const WIND_CORRIDORS = [
+    { x: -28, y: -58, w: 12, h: 52, boost: 2.2 },
+    { x: 8,   y: -24, w: 10, h: 32, boost: 1.8 }
+  ];
+
+  // Deterministic forest clusters in south-east sector
+  const TREES = [];
+  for (let i = 0; i < 48; i++) {
+    const tx = 12 + ((i * 37) % 108);
+    const ty = 22 + ((i * 53) % 64);
+    if (Math.abs(ty - riverCenterY(tx)) > RIVER_HALF_W + 4) {
+      TREES.push({ x: tx, y: ty, r: 2.4 + (i % 3) * 0.9 });
+    }
+  }
+
+  /* ==========================================================================
+     3. OPERATIONS DEFINITIONS
+     ========================================================================== */
+  const OPERATIONS = [
+    {
+      id: "OP01",
+      code: "OP 01 // MEDEVAC",
+      name: "Urban Medevac Delivery",
+      diff: "MEDIUM",
+      windSpd: 3.5, windDir: 65,
+      parTime: 65,
+      desc: "Hook the medical crate at Base [G], navigate urban towers & crosswinds, climb above 14m, and release gently onto the Hospital Rooftop Helipad."
+    },
+    {
+      id: "OP02",
+      code: "OP 02 // THERMAL SAR",
+      name: "Thermal Search & Rescue",
+      diff: "HARD",
+      windSpd: 4.0, windDir: 120,
+      parTime: 90,
+      desc: "Low-visibility recon over the riverside forest. Switch to FLIR Thermal [V], hover 2.0s over 3 stranded hikers (6m–15m alt) to lock GPS beacons, then land at Base."
+    },
+    {
+      id: "OP03",
+      code: "OP 03 // RECON NFZ",
+      name: "Recon & NFZ Evasion",
+      diff: "HARD",
+      windSpd: 4.5, windDir: 30,
+      parTime: 80,
+      desc: "Pass through 5 sequential aerial checkpoints inside their exact altitude bands while evading active sweeping radar No-Fly Zones."
+    },
+    {
+      id: "OP04",
+      code: "OP 04 // SLALOM",
+      name: "Canyon Slalom Time Trial",
+      diff: "EXPERT",
+      windSpd: 7.0, windDir: 250,
+      parTime: 55,
+      desc: "High-speed 7-gate precision aerial circuit weaving between towers and over bridges in strong crosswinds. Beat par time with zero hull damage."
+    },
+    {
+      id: "FREE",
+      code: "FREE FLIGHT LAB",
+      name: "Open Sandbox & Waypoints",
+      diff: "SANDBOX",
+      windSpd: 2.5, windDir: 45,
+      parTime: 0,
+      desc: "Unrestricted flight across the 260m × 190m diorama. Adjust wind live, Shift+Click to plot autonomous waypoints, and test rooftop landings."
+    }
+  ];
+
+  /* ==========================================================================
+     4. PROCEDURAL WEB AUDIO ENGINE
+     ========================================================================== */
+  class AudioEngine {
+    constructor() {
+      this.ctx = null;
+      this.enabled = false;
+      this.master = null;
+      this.osc1 = null;
+      this.osc2 = null;
+      this.filter = null;
+      this.motorGain = null;
+      this.windGain = null;
+    }
+
+    init() {
+      if (this.ctx) return;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = 0;
+        this.master.connect(this.ctx.destination);
+
+        this.filter = this.ctx.createBiquadFilter();
+        this.filter.type = "lowpass";
+        this.filter.frequency.value = 320;
+
+        this.motorGain = this.ctx.createGain();
+        this.motorGain.gain.value = 0;
+
+        this.osc1 = this.ctx.createOscillator();
+        this.osc1.type = "sawtooth";
+        this.osc1.frequency.value = 84;
+
+        this.osc2 = this.ctx.createOscillator();
+        this.osc2.type = "triangle";
+        this.osc2.frequency.value = 169;
+
+        this.osc1.connect(this.filter);
+        this.osc2.connect(this.filter);
+        this.filter.connect(this.motorGain);
+        this.motorGain.connect(this.master);
+
+        // Filtered wind noise
+        const len = this.ctx.sampleRate * 1.5;
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.value = 520;
+        bp.Q.value = 1.1;
+
+        this.windGain = this.ctx.createGain();
+        this.windGain.gain.value = 0;
+
+        src.connect(bp);
+        bp.connect(this.windGain);
+        this.windGain.connect(this.master);
+
+        this.osc1.start();
+        this.osc2.start();
+        src.start();
+      } catch (_) {}
+    }
+
+    unlock() {
+      this.init();
+      if (this.ctx && this.ctx.state === "suspended") this.ctx.resume();
+    }
+
+    toggle() {
+      this.unlock();
+      if (!this.ctx) return false;
+      this.enabled = !this.enabled;
+      this.master.gain.setTargetAtTime(this.enabled ? 0.25 : 0, this.ctx.currentTime, 0.05);
+      return this.enabled;
+    }
+
+    update(rpm, speed, hasPayload) {
+      if (!this.enabled || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      const loadBoost = hasPayload ? 1.12 : 1.0;
+      const baseF = (78 + rpm * 135) * loadBoost;
+      this.osc1.frequency.setTargetAtTime(baseF, t, 0.05);
+      this.osc2.frequency.setTargetAtTime(baseF * 2.012, t, 0.05);
+      this.filter.frequency.setTargetAtTime(220 + rpm * 620, t, 0.05);
+      this.motorGain.gain.setTargetAtTime(rpm > 0.02 ? 0.03 + rpm * 0.12 : 0, t, 0.06);
+      this.windGain.gain.setTargetAtTime(clamp(speed * 0.004, 0, 0.08), t, 0.08);
+    }
+
+    beep(freq = 880, dur = 0.09, type = "sine", vol = 0.14) {
+      if (!this.enabled || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(t);
+      osc.stop(t + dur);
+    }
+
+    chimeGate()    { this.beep(784, 0.08); setTimeout(() => this.beep(1046, 0.12), 70); }
+    chimeLatch()   { this.beep(520, 0.07, "triangle"); setTimeout(() => this.beep(780, 0.09, "triangle"), 60); }
+    chimeLock()    { this.beep(660, 0.06); setTimeout(() => this.beep(990, 0.08), 65); setTimeout(() => this.beep(1320, 0.14), 130); }
+    chimeWarn()    { this.beep(420, 0.11, "sawtooth", 0.10); }
+    chimeThud()    { this.beep(110, 0.16, "sawtooth", 0.22); }
+    chimeVictory() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this.beep(f, 0.22, "triangle", 0.16), i * 95)); }
+  }
+
+  const audio = new AudioEngine();
+
+  /* ==========================================================================
+     5. SIMULATION & GAME STATE
+     ========================================================================== */
+  const state = {
+    opId: "OP01",
+    camType: "topo", // "topo" | "flir"
+    mode: "GPS",     // "GPS" | "SPORT" | "ACRO"
+    paused: true,
+    finished: false,
+
+    // Drone kinematics
+    x: BASE_PAD.x, y: BASE_PAD.y, z: 0,
+    vx: 0, vy: 0, vz: 0,
+    ax: 0, ay: 0,
+    heading: 45,
+    pitch: 0, roll: 0,
+    rpm: 0, rotorAngle: 0,
+
+    // Systems
+    battery: 100,
+    hull: 100,
+    airborne: false,
+    autoPhase: null, // null | "TAKEOFF" | "LAND" | "RTH_CLIMB" | "RTH_NAV" | "WP"
+    collisions: 0,
+    smoothLandings: 0,
+
+    // Camera
+    camX: BASE_PAD.x, camY: BASE_PAD.y,
+    zoom: 9.2,
+    shake: 0,
+
+    // Environment
+    windSpd: 3.5,
+    windDir: 65,
+    inShear: false,
+
+    // Mission objects
+    elapsed: 0,
+    score: 0,
+    payload: null, // { x, y, z, carried, delivered, swayX, swayY, swayVx, swayVy }
+    hikers: [],    // { x, y, progress, locked }
+    gates: [],     // { x, y, minZ, maxZ, r, passed }
+    radars: [],    // { x, y, r, angle, speed, sweepArc }
+    waypoints: [],
+    wpIdx: 0,
+
+    // Visual effects & trail
+    particles: [],
+    windStreaks: [],
+    trail: [],
+    trailAccum: 0,
+    prompt: "",
+    promptWarn: false,
+    warnCooldown: 0
+  };
+
+  // Initialize drifting wind streaks
+  for (let i = 0; i < 42; i++) {
+    state.windStreaks.push({
+      x: (Math.random() - 0.5) * WORLD_W,
+      y: (Math.random() - 0.5) * WORLD_H,
+      len: 4 + Math.random() * 6,
+      alpha: 0.15 + Math.random() * 0.25
+    });
+  }
+
+  const keys = new Set();
+  const sticks = { thr: 0, yaw: 0, mx: 0, my: 0 };
+
+  /* ==========================================================================
+     6. PERSISTENT SCORES (localStorage)
+     ========================================================================== */
+  function loadRecords() {
+    try { return JSON.parse(localStorage.getItem("vectra_ops_records") || "{}"); }
+    catch (_) { return {}; }
+  }
+
+  function saveRecord(opId, score, rank) {
+    const rec = loadRecords();
+    if (!rec[opId] || score > rec[opId].score) {
+      rec[opId] = { score, rank };
+      try { localStorage.setItem("vectra_ops_records", JSON.stringify(rec)); } catch (_) {}
+    }
+  }
+
+  /* ==========================================================================
+     7. SURFACE ELEVATION & BUILDING COLLISION
+     ========================================================================== */
+  function getBuildingAt(x, y, pad = 0) {
+    for (const b of BUILDINGS) {
+      if (x >= b.x - pad && x <= b.x + b.w + pad && y >= b.y - pad && y <= b.y + b.h + pad) {
+        return b;
+      }
+    }
+    return null;
+  }
+
+  function getSurfaceElevation(x, y) {
+    const b = getBuildingAt(x, y, 0);
+    if (b) return b.height;
+    for (const br of BRIDGES) {
+      if (x >= br.x && x <= br.x + br.w && y >= br.y && y <= br.y + br.h) return br.elev;
+    }
+    return 0;
+  }
+
+  function isOverWater(x, y) {
+    if (getSurfaceElevation(x, y) > 0) return false;
+    return Math.abs(y - riverCenterY(x)) < RIVER_HALF_W;
+  }
+
+  /* ==========================================================================
+     8. OPERATION INITIALIZATION & OBJECTIVES
+     ========================================================================== */
+  function startOperation(opId) {
+    const op = OPERATIONS.find(o => o.id === opId) || OPERATIONS[0];
+    state.opId = op.id;
+    state.paused = false;
+    state.finished = false;
+    state.x = BASE_PAD.x; state.y = BASE_PAD.y; state.z = 0;
+    state.vx = 0; state.vy = 0; state.vz = 0;
+    state.ax = 0; state.ay = 0;
+    state.heading = 45; state.pitch = 0; state.roll = 0;
+    state.rpm = 0; state.airborne = false; state.autoPhase = null;
+    state.battery = 100; state.hull = 100;
+    state.collisions = 0; state.smoothLandings = 0;
+    state.elapsed = 0; state.score = 0;
+    state.camX = BASE_PAD.x; state.camY = BASE_PAD.y;
+    state.windSpd = op.windSpd; state.windDir = op.windDir;
+    state.trail = [{ x: BASE_PAD.x, y: BASE_PAD.y }];
+    state.particles = [];
+    state.waypoints = []; state.wpIdx = 0;
+
+    state.payload = null;
+    state.hikers = [];
+    state.gates = [];
+    state.radars = [];
+
+    if (op.id === "OP01") {
+      state.payload = {
+        x: BASE_PAD.x + 11, y: BASE_PAD.y - 4, z: 0,
+        carried: false, delivered: false,
+        swayX: 0, swayY: 0, swayVx: 0, swayVy: 0
+      };
+      setCameraType("topo");
+    } else if (op.id === "OP02") {
+      state.hikers = [
+        { x: 32, y: 58, progress: 0, locked: false },
+        { x: 76, y: 18, progress: 0, locked: false },
+        { x: 98, y: 66, progress: 0, locked: false }
+      ];
+      setCameraType("topo");
+    } else if (op.id === "OP03") {
+      state.gates = [
+        { x: -64, y: 20,  minZ: 6,  maxZ: 13, r: 7, passed: false },
+        { x: -58, y: -28, minZ: 10, maxZ: 16, r: 7, passed: false },
+        { x: -2,  y: -36, minZ: 14, maxZ: 22, r: 7, passed: false },
+        { x: 34,  y: -26, minZ: 10, maxZ: 18, r: 7, passed: false },
+        { x: 64,  y: 16,  minZ: 6,  maxZ: 12, r: 7, passed: false }
+      ];
+      state.radars = [
+        { x: -30, y: -26, r: 22, angle: 0, speed: 0.75, sweepArc: 1.0 },
+        { x: 32,  y: 6,   r: 24, angle: 2.4, speed: -0.65, sweepArc: 1.0 }
+      ];
+      setCameraType("topo");
+    } else if (op.id === "OP04") {
+      state.gates = [
+        { x: -66, y: 30,  minZ: 5,  maxZ: 14, r: 7, passed: false },
+        { x: -60, y: -14, minZ: 8,  maxZ: 16, r: 7, passed: false },
+        { x: -30, y: -34, minZ: 12, maxZ: 22, r: 7, passed: false },
+        { x: 6,   y: -34, minZ: 14, maxZ: 24, r: 7, passed: false },
+        { x: 34,  y: -24, minZ: 10, maxZ: 18, r: 7, passed: false },
+        { x: 19,  y: 28,  minZ: 6,  maxZ: 14, r: 7, passed: false },
+        { x: 78,  y: 44,  minZ: 6,  maxZ: 14, r: 7, passed: false }
+      ];
+      setCameraType("topo");
+    } else {
+      setCameraType("topo");
+    }
+
+    $("hudOpId").textContent = op.code;
+    $("sandboxBar").classList.toggle("visible", op.id === "FREE");
+    $("sbWindSpd").value = state.windSpd;
+    $("sbWindDir").value = state.windDir;
+    $("sbWindSpdVal").textContent = `${state.windSpd.toFixed(1)}m/s`;
+    $("sbWindDirVal").textContent = `${String(state.windDir).padStart(3, "0")}°`;
+
+    $("modalOps").classList.remove("open");
+    $("modalDebrief").classList.remove("open");
+    updateObjectivesDOM();
+  }
+
+  function getObjectives() {
+    if (state.opId === "OP01") {
+      const p = state.payload;
+      return [
+        { text: "Hook Medical Crate at Base [G]", done: p && (p.carried || p.delivered) },
+        { text: "Deliver to Hospital Roof (14m)", done: p && p.delivered }
+      ];
+    }
+    if (state.opId === "OP02") {
+      const locked = state.hikers.filter(h => h.locked).length;
+      const atBase = !state.airborne && Math.hypot(state.x - BASE_PAD.x, state.y - BASE_PAD.y) < BASE_PAD.r + 2;
+      return [
+        { text: "Activate FLIR Thermal [V]", done: state.camType === "flir" || locked > 0 },
+        { text: `Lock GPS on Hikers (${locked}/3)`, done: locked === 3 },
+        { text: "Return & Land on Base Pad", done: locked === 3 && atBase }
+      ];
+    }
+    if (state.opId === "OP03") {
+      const passed = state.gates.filter(g => g.passed).length;
+      return [
+        { text: `Pass Recon Checkpoints (${passed}/${state.gates.length})`, done: passed === state.gates.length },
+        { text: "Evade Active Radar NFZ Sweeps", done: passed === state.gates.length }
+      ];
+    }
+    if (state.opId === "OP04") {
+      const passed = state.gates.filter(g => g.passed).length;
+      return [
+        { text: `Clear Slalom Gates (${passed}/${state.gates.length})`, done: passed === state.gates.length },
+        { text: "Beat Par Time (55s) Clean", done: passed === state.gates.length && state.elapsed <= 55 }
+      ];
+    }
+    return [
+      { text: "Shift+Click Map to Plot Waypoints", done: state.waypoints.length > 0 },
+      { text: "Press [H] for Auto-RTH / [V] FLIR", done: false }
+    ];
+  }
+
+  function updateObjectivesDOM() {
+    const objs = getObjectives();
+    $("hudObjectives").innerHTML = objs.map(o =>
+      `<div class="obj-item ${o.done ? "done" : ""}"><span class="obj-box"></span><span>${o.text}</span></div>`
+    ).join("");
+  }
+
+  function finishOperation(reason = "OPERATION COMPLETE", failed = false) {
+    if (state.finished) return;
+    state.finished = true;
+    state.paused = true;
+    const op = OPERATIONS.find(o => o.id === state.opId);
+    const mult = FLIGHT_MODES[state.mode].mult;
+
+    const compBonus = failed ? 0 : 1000;
+    const timeBonus = failed ? 0 : Math.max(0, Math.round((op.parTime - state.elapsed) * 18));
+    const battBonus = failed ? 0 : Math.round(state.battery * 4);
+    const hullBonus = failed ? 0 : Math.round(state.hull * 5);
+    const smoothBonus = state.smoothLandings * 150;
+    const rawTotal = Math.max(0, state.score + compBonus + timeBonus + battBonus + hullBonus + smoothBonus);
+    const finalScore = Math.round(rawTotal * mult);
+
+    let rank = "C";
+    if (!failed) {
+      if (finalScore >= 2400 && state.collisions === 0) rank = "S";
+      else if (finalScore >= 1800) rank = "A";
+      else if (finalScore >= 1200) rank = "B";
+    } else {
+      rank = "F";
+    }
+
+    if (!failed) {
+      saveRecord(state.opId, finalScore, rank);
+      audio.chimeVictory();
+    } else {
+      audio.chimeThud();
+    }
+
+    $("debriefTitle").textContent = reason;
+    $("debriefSub").textContent = `${op.code} · ${state.elapsed.toFixed(1)}s`;
+    $("debriefRank").textContent = rank;
+    $("debriefTable").innerHTML = `
+      <tr><td>Operation Completion</td><td>+${compBonus}</td></tr>
+      <tr><td>Objective &amp; Gate Points</td><td>+${Math.round(state.score)}</td></tr>
+      <tr><td>Time Efficiency Bonus</td><td>+${timeBonus}</td></tr>
+      <tr><td>Battery Reserve (${Math.round(state.battery)}%)</td><td>+${battBonus}</td></tr>
+      <tr><td>Hull Integrity (${Math.round(state.hull)}%)</td><td>+${hullBonus}</td></tr>
+      <tr><td>Smooth Touchdowns (${state.smoothLandings})</td><td>+${smoothBonus}</td></tr>
+      <tr><td>Flight Mode Multiplier (${state.mode})</td><td>×${mult.toFixed(2)}</td></tr>
+      <tr class="total"><td>FINAL SCORE</td><td>${finalScore}</td></tr>
+    `;
+
+    drawDebriefTrace();
+    $("modalDebrief").classList.add("open");
+    renderOpsGrid();
+  }
+
+  function drawDebriefTrace() {
+    const tc = $("traceCanvas");
+    const tctx = tc.getContext("2d");
+    const w = tc.width, h = tc.height;
+    tctx.clearRect(0, 0, w, h);
+
+    const sx = x => ((x + HALF_W) / WORLD_W) * (w - 24) + 12;
+    const sy = y => ((y + HALF_H) / WORLD_H) * (h - 24) + 12;
+
+    // Buildings silhouette
+    tctx.fillStyle = "rgba(120, 128, 138, 0.28)";
+    for (const b of BUILDINGS) {
+      tctx.fillRect(sx(b.x), sy(b.y), (b.w / WORLD_W) * (w - 24), (b.h / WORLD_H) * (h - 24));
+    }
+
+    // Flight path trace
+    if (state.trail.length > 1) {
+      tctx.strokeStyle = "#D9431C";
+      tctx.lineWidth = 2.5;
+      tctx.beginPath();
+      tctx.moveTo(sx(state.trail[0].x), sy(state.trail[0].y));
+      for (let i = 1; i < state.trail.length; i++) {
+        tctx.lineTo(sx(state.trail[i].x), sy(state.trail[i].y));
+      }
+      tctx.stroke();
+    }
+
+    // Start & End markers
+    tctx.fillStyle = "#1B8754";
+    tctx.beginPath();
+    tctx.arc(sx(BASE_PAD.x), sy(BASE_PAD.y), 4.5, 0, Math.PI * 2);
+    tctx.fill();
+  }
+
+  /* ==========================================================================
+     9. COMMANDS (TAKEOFF, LAND, WINCH, RTH, CAMERA)
+     ========================================================================== */
+  function setCameraType(type) {
+    state.camType = type;
+    document.documentElement.setAttribute("data-cam", type);
+    $("lblCamMode").textContent = type === "flir" ? "FLIR" : "TOPO";
+    $("btnCamToggle").classList.toggle("flir-on", type === "flir");
+    updateObjectivesDOM();
+  }
+
+  function cmdTakeoffLand() {
+    audio.unlock();
+    if (!state.airborne) {
+      if (state.battery <= 1) return;
+      state.airborne = true;
+      state.autoPhase = "TAKEOFF";
+      audio.beep(620, 0.08);
+    } else {
+      state.autoPhase = "LAND";
+    }
+  }
+
+  function cmdWinch() {
+    if (!state.payload || state.payload.delivered) return;
+    const p = state.payload;
+    if (!p.carried) {
+      const d = Math.hypot(state.x - p.x, state.y - p.y);
+      const agl = state.z - getSurfaceElevation(state.x, state.y);
+      if (d < 5.5 && agl < 6.5) {
+        p.carried = true;
+        p.swayX = 0; p.swayY = 0; p.swayVx = 0; p.swayVy = 0;
+        state.score += 200;
+        audio.chimeLatch();
+        updateObjectivesDOM();
+      }
+    } else {
+      // Release payload
+      p.carried = false;
+      p.x = state.x + p.swayX;
+      p.y = state.y + p.swayY;
+      p.z = getSurfaceElevation(p.x, p.y);
+      audio.chimeLatch();
+
+      // Check Hospital Rooftop Helipad delivery (HOSP center)
+      const hosp = BUILDINGS[0];
+      const hx = hosp.x + hosp.w * 0.5, hy = hosp.y + hosp.h * 0.5;
+      const distHosp = Math.hypot(p.x - hx, p.y - hy);
+      if (distHosp < 8.5 && Math.abs(state.z - hosp.height) < 6.0) {
+        p.delivered = true;
+        state.score += 500;
+        updateObjectivesDOM();
+        finishOperation("MEDEVAC DELIVERED");
+      }
+    }
+  }
+
+  function cmdRth() {
+    if (!state.airborne) return;
+    state.autoPhase = "RTH_CLIMB";
+    audio.beep(700, 0.08);
+  }
+
+  function spawnParticles(x, y, count, type) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = type === "spark" ? 4 + Math.random() * 10 : 1.5 + Math.random() * 4;
+      state.particles.push({
+        x, y,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s,
+        life: 0.35 + Math.random() * 0.35,
+        maxLife: 0.7,
+        type
+      });
+    }
+  }
+
+  /* ==========================================================================
+     10. PHYSICS & MISSION LOOP (CLAMPED DELTA-TIME)
+     ========================================================================== */
+  function stepPhysics(dt) {
+    if (state.paused || state.finished) {
+      audio.update(0, 0, false);
+      return;
+    }
+
+    const prof = FLIGHT_MODES[state.mode];
+    const surfElev = getSurfaceElevation(state.x, state.y);
+    const agl = Math.max(0, state.z - surfElev);
+
+    // Input polling (screen-aligned for intuitive play)
+    let inX = 0, inY = 0, inYaw = 0, inZ = 0;
+    if (keys.has("w") || keys.has("arrowup"))    inY -= 1;
+    if (keys.has("s") || keys.has("arrowdown"))  inY += 1;
+    if (keys.has("a") || keys.has("arrowleft"))  inX -= 1;
+    if (keys.has("d") || keys.has("arrowright")) inX += 1;
+    if (keys.has("q")) inYaw -= 1;
+    if (keys.has("e")) inYaw += 1;
+    if (keys.has("r") || keys.has("shift"))   inZ += 1;
+    if (keys.has("f") || keys.has("control")) inZ -= 1;
+
+    inX   = clamp(inX + sticks.mx, -1, 1);
+    inY   = clamp(inY - sticks.my, -1, 1);
+    inYaw = clamp(inYaw + sticks.yaw, -1, 1);
+    inZ   = clamp(inZ + sticks.thr, -1, 1);
+
+    const hasManual = Math.abs(inX) > 0.08 || Math.abs(inY) > 0.08 || Math.abs(inZ) > 0.08;
+    if (hasManual && state.autoPhase && state.autoPhase !== "TAKEOFF") {
+      state.autoPhase = null;
+    }
+
+    // Wind-shear check
+    let windMult = 1.0;
+    state.inShear = false;
+    for (const c of WIND_CORRIDORS) {
+      if (state.x >= c.x && state.x <= c.x + c.w && state.y >= c.y && state.y <= c.y + c.h && state.z < 24) {
+        windMult = c.boost;
+        state.inShear = true;
+      }
+    }
+
+    if (state.airborne) {
+      state.elapsed += dt;
+      const mass = state.payload && state.payload.carried ? 1.38 : 1.0;
+      let tx = 0, ty = 0, targetVz = 0;
+
+      if (state.autoPhase === "TAKEOFF") {
+        const targetZ = surfElev + 5.0;
+        targetVz = clamp((targetZ - state.z) * 2.5, 1.2, 5.0);
+        if (state.z >= targetZ - 0.1) { state.z = targetZ; state.vz = 0; state.autoPhase = null; }
+      } else if (state.autoPhase === "LAND") {
+        targetVz = -clamp(Math.max(1.4, agl * 0.55), 1.4, 3.8);
+        state.vx *= Math.exp(-3.5 * dt);
+        state.vy *= Math.exp(-3.5 * dt);
+      } else if (state.autoPhase === "RTH_CLIMB") {
+        const transit = Math.max(28, state.z);
+        targetVz = clamp((transit - state.z) * 2.0, -3, 6.0);
+        if (state.z >= 27.5) state.autoPhase = "RTH_NAV";
+      } else if (state.autoPhase === "RTH_NAV") {
+        const dx = BASE_PAD.x - state.x, dy = BASE_PAD.y - state.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 1.2) {
+          state.autoPhase = "LAND";
+        } else {
+          const desSpd = clamp(d * 0.85, 2.0, 13);
+          tx = ((dx / d) * desSpd - state.vx) * 2.8;
+          ty = ((dy / d) * desSpd - state.vy) * 2.8;
+          targetVz = clamp((28 - state.z) * 1.5, -3, 3);
+        }
+      } else if (state.autoPhase === "WP" && state.waypoints[state.wpIdx]) {
+        const wp = state.waypoints[state.wpIdx];
+        const dx = wp.x - state.x, dy = wp.y - state.y, dz = wp.z - state.z;
+        const d = Math.hypot(dx, dy);
+        if (d < 1.5 && Math.abs(dz) < 1.2) {
+          state.wpIdx++;
+          if (state.wpIdx >= state.waypoints.length) state.autoPhase = null;
+        } else {
+          const desSpd = clamp(d * 0.9, 2.0, 12);
+          tx = ((dx / Math.max(d, 0.01)) * desSpd - state.vx) * 2.6;
+          ty = ((dy / Math.max(d, 0.01)) * desSpd - state.vy) * 2.6;
+          targetVz = clamp(dz * 1.6, -4.5, 4.5);
+        }
+      } else {
+        const mag = Math.hypot(inX, inY);
+        const nx = mag > 1 ? inX / mag : inX;
+        const ny = mag > 1 ? inY / mag : inY;
+        tx = (nx * prof.accel) / mass;
+        ty = (ny * prof.accel) / mass;
+        targetVz = (inZ * prof.climb) / Math.sqrt(mass);
+      }
+
+      // Wind push
+      const wTo = degToRad(state.windDir + 180);
+      const wForce = state.windSpd * windMult * (1 - prof.windComp) * 0.7;
+      const wx = Math.sin(wTo) * wForce;
+      const wy = -Math.cos(wTo) * wForce;
+
+      state.ax = tx + wx;
+      state.ay = ty + wy;
+      state.vx += state.ax * dt;
+      state.vy += state.ay * dt;
+
+      // Quadratic + Linear aerodynamic drag
+      const spd = Math.hypot(state.vx, state.vy);
+      const dragFactor = Math.exp(-(prof.dragLin + prof.dragQuad * spd) * dt);
+      state.vx *= dragFactor;
+      state.vy *= dragFactor;
+
+      const maxS = prof.maxSpd / Math.sqrt(mass);
+      if (spd > maxS) {
+        const s = maxS / spd;
+        state.vx *= s; state.vy *= s;
+      }
+
+      // Ground effect extra lift when AGL < 3.5m
+      const groundLift = agl < 3.5 ? (3.5 - agl) * 0.22 : 0;
+      state.vz += (targetVz + groundLift - state.vz) * (1 - Math.exp(-5.5 * dt));
+
+      const nextX = clamp(state.x + state.vx * dt, -HALF_W + 2, HALF_W - 2);
+      const nextY = clamp(state.y + state.vy * dt, -HALF_H + 2, HALF_H - 2);
+
+      // Building Wall Collision (true 2.5D vertical clearance!)
+      const hitB = getBuildingAt(nextX, nextY, 1.3);
+      if (hitB && state.z < hitB.height - 0.35) {
+        // Resolve axis bounce
+        const prevInX = state.x >= hitB.x - 1.3 && state.x <= hitB.x + hitB.w + 1.3;
+        if (prevInX) {
+          state.vy = -state.vy * 0.45 - Math.sign(state.vy || 1) * 2.2;
+        } else {
+          state.vx = -state.vx * 0.45 - Math.sign(state.vx || 1) * 2.2;
+        }
+        const impact = Math.hypot(state.vx, state.vy);
+        state.hull = Math.max(0, state.hull - clamp(6 + impact * 0.9, 6, 22));
+        state.collisions++;
+        state.shake = 0.28;
+        spawnParticles(state.x, state.y, 10, "spark");
+        audio.chimeThud();
+      } else {
+        state.x = nextX;
+        state.y = nextY;
+      }
+
+      // Altitude & Touchdown
+      const newSurf = getSurfaceElevation(state.x, state.y);
+      state.z = clamp(state.z + state.vz * dt, newSurf, 48);
+
+      if (state.z <= newSurf + 0.06 && state.vz < -0.1) {
+        if (isOverWater(state.x, state.y)) {
+          state.hull = 0;
+          finishOperation("AIRCRAFT LOST IN WATER", true);
+          return;
+        }
+        if (state.vz < -4.5) {
+          state.hull = Math.max(0, state.hull - 18);
+          state.collisions++;
+          state.shake = 0.25;
+          spawnParticles(state.x, state.y, 8, "spark");
+          audio.chimeThud();
+        } else if (Math.abs(state.vz) < 2.2 && state.elapsed > 3) {
+          state.smoothLandings++;
+        }
+        state.z = newSurf;
+        state.vx = 0; state.vy = 0; state.vz = 0;
+        state.airborne = false;
+        state.autoPhase = null;
+      }
+
+      // Heading (manual yaw or smooth travel alignment)
+      if (Math.abs(inYaw) > 0.05) {
+        state.heading = normAngle(state.heading + inYaw * 135 * dt);
+      } else if (spd > 1.2) {
+        const travelHdg = normAngle(radToDeg(Math.atan2(state.vx, -state.vy)));
+        state.heading = normAngle(state.heading + angleDiff(travelHdg, state.heading) * (1 - Math.exp(-4.5 * dt)));
+      }
+
+      // Attitude bank/pitch
+      const aAlpha = 1 - Math.exp(-8 * dt);
+      state.pitch += (clamp(state.ay * 0.65, -20, 20) - state.pitch) * aAlpha;
+      state.roll  += (clamp(state.ax * 0.65, -20, 20) - state.roll) * aAlpha;
+
+      // RPM & Battery Drain
+      const load = clamp(0.4 + Math.hypot(state.ax, state.ay) * 0.014 + Math.max(0, state.vz) * 0.055, 0.35, 1.0) * mass;
+      state.rpm += (clamp(load, 0, 1) - state.rpm) * (1 - Math.exp(-6 * dt));
+      state.battery = Math.max(0, state.battery - (0.14 + state.rpm * 0.22) * dt);
+
+      if (state.battery <= 0) {
+        state.autoPhase = "LAND";
+      }
+      if (state.hull <= 0) {
+        finishOperation("CRITICAL HULL FAILURE", true);
+        return;
+      }
+
+      // Downwash dust / water ripple particles when AGL < 3.5m
+      if (agl < 3.5 && Math.random() < 0.45) {
+        spawnParticles(state.x, state.y, 1, isOverWater(state.x, state.y) ? "ripple" : "dust");
+      }
+
+      // Payload Pendulum Sway Physics
+      if (state.payload && state.payload.carried) {
+        const p = state.payload;
+        p.swayVx += (-state.ax * 0.14 - p.swayX * 14 - p.swayVx * 3.2) * dt;
+        p.swayVy += (-state.ay * 0.14 - p.swayY * 14 - p.swayVy * 3.2) * dt;
+        p.swayX = clamp(p.swayX + p.swayVx * dt, -3.5, 3.5);
+        p.swayY = clamp(p.swayY + p.swayVy * dt, -3.5, 3.5);
+        p.x = state.x + p.swayX;
+        p.y = state.y + p.swayY;
+        p.z = Math.max(0, state.z - 2.5);
+      }
+
+      // Trail sampling
+      state.trailAccum += dt;
+      if (state.trailAccum >= 0.25) {
+        state.trailAccum = 0;
+        state.trail.push({ x: state.x, y: state.y });
+        if (state.trail.length > 600) state.trail.shift();
+      }
+    } else {
+      state.rpm *= Math.exp(-5 * dt);
+      state.pitch *= Math.exp(-8 * dt);
+      state.roll  *= Math.exp(-8 * dt);
+    }
+
+    state.rotorAngle += dt * (2 + state.rpm * 56);
+    state.shake = Math.max(0, state.shake - dt * 1.4);
+
+    // Camera spring-damped tracking + velocity look-ahead
+    const lookX = state.x + state.vx * 0.55;
+    const lookY = state.y + state.vy * 0.55;
+    const camA = 1 - Math.exp(-5.5 * dt);
+    state.camX += (lookX - state.camX) * camA;
+    state.camY += (lookY - state.camY) * camA;
+
+    // Update particles
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const pt = state.particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) state.particles.splice(i, 1);
+    }
+
+    // Update drifting wind streaks
+    const wRad = degToRad(state.windDir + 180);
+    const wvx = Math.sin(wRad) * (state.windSpd * 1.8 + 1.5);
+    const wvy = -Math.cos(wRad) * (state.windSpd * 1.8 + 1.5);
+    for (const s of state.windStreaks) {
+      s.x += wvx * dt;
+      s.y += wvy * dt;
+      if (s.x > HALF_W) s.x -= WORLD_W;
+      if (s.x < -HALF_W) s.x += WORLD_W;
+      if (s.y > HALF_H) s.y -= WORLD_H;
+      if (s.y < -HALF_H) s.y += WORLD_H;
+    }
+
+    // Mission-Specific Logic & Contextual Prompts
+    stepMissionLogic(dt, agl);
+    audio.update(state.rpm, Math.hypot(state.vx, state.vy), !!(state.payload && state.payload.carried));
+  }
+
+  function stepMissionLogic(dt, agl) {
+    let prompt = "";
+    let warn = false;
+
+    // Building clearance warning
+    const aheadB = getBuildingAt(state.x + state.vx * 0.65, state.y + state.vy * 0.65, 2.5);
+    if (aheadB && state.z < aheadB.height) {
+      prompt = `[R] CLIMB TO CLEAR ${aheadB.height}m ROOF`;
+      warn = true;
+    }
+
+    if (state.opId === "OP01" && state.payload && !state.payload.delivered) {
+      const p = state.payload;
+      if (!p.carried) {
+        const d = Math.hypot(state.x - p.x, state.y - p.y);
+        if (d < 5.5 && agl < 6.5) prompt = "[G] HOOK MEDICAL PAYLOAD";
+      } else {
+        const hosp = BUILDINGS[0];
+        const dH = Math.hypot(state.x - (hosp.x + hosp.w * 0.5), state.y - (hosp.y + hosp.h * 0.5));
+        if (dH < 8.5 && Math.abs(state.z - hosp.height) < 6.0) prompt = "[G] RELEASE PAYLOAD ON HELIPAD";
+      }
+    }
+
+    if (state.opId === "OP02") {
+      if (state.camType !== "flir" && state.airborne && !prompt) {
+        prompt = "[V] SWITCH TO FLIR THERMAL TO SPOT HIKERS";
+      }
+      let allLocked = true;
+      for (const h of state.hikers) {
+        if (h.locked) continue;
+        allLocked = false;
+        const d = Math.hypot(state.x - h.x, state.y - h.y);
+        if (d < 7.0 && state.z >= 6.0 && state.z <= 15.0) {
+          h.progress = Math.min(2.0, h.progress + dt);
+          prompt = `LOCKING GPS BEACON... ${Math.round((h.progress / 2.0) * 100)}%`;
+          if (h.progress >= 2.0) {
+            h.locked = true;
+            state.score += 300;
+            audio.chimeLock();
+            updateObjectivesDOM();
+          }
+        } else {
+          h.progress = Math.max(0, h.progress - dt * 0.6);
+        }
+      }
+      if (allLocked && !state.airborne && Math.hypot(state.x - BASE_PAD.x, state.y - BASE_PAD.y) < BASE_PAD.r + 2) {
+        finishOperation("ALL HIKERS RESCUED");
+      }
+    }
+
+    if (state.opId === "OP03" || state.opId === "OP04") {
+      // Update radars
+      for (const r of state.radars) {
+        r.angle = (r.angle + r.speed * dt) % (Math.PI * 2);
+        const dx = state.x - r.x, dy = state.y - r.y;
+        const d = Math.hypot(dx, dy);
+        if (d < r.r && state.airborne) {
+          state.score = Math.max(0, state.score - 45 * dt);
+          prompt = "WARNING: RADAR NFZ JAMMING (-45 PTS/s)";
+          warn = true;
+          state.warnCooldown -= dt;
+          if (state.warnCooldown <= 0) { audio.chimeWarn(); state.warnCooldown = 0.55; }
+        }
+      }
+
+      // Sequential gate check
+      const nextGate = state.gates.find(g => !g.passed);
+      if (nextGate) {
+        const d = Math.hypot(state.x - nextGate.x, state.y - nextGate.y);
+        if (d < nextGate.r) {
+          if (state.z >= nextGate.minZ && state.z <= nextGate.maxZ) {
+            nextGate.passed = true;
+            state.score += 250;
+            audio.chimeGate();
+            updateObjectivesDOM();
+            if (state.gates.every(g => g.passed)) {
+              finishOperation(state.opId === "OP03" ? "RECON COMPLETE" : "SLALOM COMPLETE");
+            }
+          } else {
+            prompt = `ADJUST ALTITUDE TO ${nextGate.minZ}m–${nextGate.maxZ}m`;
+            warn = true;
+          }
+        }
+      }
+    }
+
+    if (!state.airborne && !state.finished && !prompt) {
+      prompt = "PRESS [T] OR TAKE OFF TO ARM MOTORS";
+    }
+    if (state.inShear && !warn) {
+      prompt = "URBAN WIND SHEAR CORRIDOR";
+      warn = true;
+    }
+
+    state.prompt = prompt;
+    state.promptWarn = warn;
+  }
+
+  /* ==========================================================================
+     11. HI-DPI 2.5D RENDERER (TOPO & FLIR THERMAL)
+     ========================================================================== */
+  const canvas = $("gameCanvas");
+  const ctx = canvas.getContext("2d");
+  const compassCanvas = $("compassCanvas");
+  const cCtx = compassCanvas.getContext("2d");
+  const radarCanvas = $("radarCanvas");
+  const rCtx = radarCanvas.getContext("2d");
+
+  let viewW = window.innerWidth, viewH = window.innerHeight, dpr = 1;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    viewW = window.innerWidth;
+    viewH = window.innerHeight;
+    canvas.width = Math.round(viewW * dpr);
+    canvas.height = Math.round(viewH * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    compassCanvas.width = Math.round(168 * dpr);
+    compassCanvas.height = Math.round(16 * dpr);
+    cCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener("resize", resize);
+
+  function w2s(wx, wy) {
+    const shX = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 14 : 0;
+    const shY = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 14 : 0;
+    return {
+      x: viewW * 0.5 + (wx - state.camX) * state.zoom + shX,
+      y: viewH * 0.5 + (wy - state.camY) * state.zoom + shY
+    };
+  }
+
+  function s2w(sx, sy) {
+    return {
+      x: (sx - viewW * 0.5) / state.zoom + state.camX,
+      y: (sy - viewH * 0.5) / state.zoom + state.camY
+    };
+  }
+
+  function renderWorld() {
+    const flir = state.camType === "flir";
+
+    // 1. Base Terrain
+    ctx.fillStyle = flir ? "#151B22" : "#E6E3DA";
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    // Subtle Topographic Elevation Contours
+    ctx.strokeStyle = flir ? "rgba(180, 200, 220, 0.05)" : "rgba(40, 46, 42, 0.06)";
+    ctx.lineWidth = 1;
+    for (let r = 25; r <= 120; r += 22) {
+      const c = w2s(-30, -10);
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y, r * state.zoom * 1.35, r * state.zoom * 0.85, 0.25, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Subtle 10m Architectural Grid
+    const minW = s2w(0, 0), maxW = s2w(viewW, viewH);
+    ctx.strokeStyle = flir ? "rgba(255,255,255,0.035)" : "rgba(20,22,25,0.045)";
+    ctx.beginPath();
+    for (let gx = Math.floor(minW.x / 10) * 10; gx <= maxW.x; gx += 10) {
+      const x = w2s(gx, 0).x;
+      ctx.moveTo(x, 0); ctx.lineTo(x, viewH);
+    }
+    for (let gy = Math.floor(minW.y / 10) * 10; gy <= maxW.y; gy += 10) {
+      const y = w2s(0, gy).y;
+      ctx.moveTo(0, y); ctx.lineTo(viewW, y);
+    }
+    ctx.stroke();
+
+    // 2. River with subtle currents
+    ctx.save();
+    ctx.beginPath();
+    for (let rx = -HALF_W; rx <= HALF_W; rx += 6) {
+      const p = w2s(rx, riverCenterY(rx) - RIVER_HALF_W);
+      if (rx === -HALF_W) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+    }
+    for (let rx = HALF_W; rx >= -HALF_W; rx -= 6) {
+      const p = w2s(rx, riverCenterY(rx) + RIVER_HALF_W);
+      ctx.lineTo(p.x, p.y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = flir ? "#0E1318" : "#6B8694";
+    ctx.fill();
+    ctx.restore();
+
+    // Bridges
+    for (const br of BRIDGES) {
+      const p = w2s(br.x, br.y);
+      ctx.fillStyle = flir ? "#252D38" : "#B8B5AA";
+      ctx.strokeStyle = flir ? "#394454" : "#7D7A70";
+      ctx.lineWidth = 1;
+      ctx.fillRect(p.x, p.y, br.w * state.zoom, br.h * state.zoom);
+      ctx.strokeRect(p.x, p.y, br.w * state.zoom, br.h * state.zoom);
+    }
+
+    // Forest Trees
+    for (const t of TREES) {
+      const p = w2s(t.x, t.y);
+      const r = t.r * state.zoom;
+      if (!flir) {
+        ctx.fillStyle = "rgba(20,24,20,0.14)";
+        ctx.beginPath();
+        ctx.arc(p.x + r * 0.45, p.y + r * 0.4, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = flir ? "#1C242D" : "#8FA088";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3. Base Helipad
+    const bp = w2s(BASE_PAD.x, BASE_PAD.y);
+    const bR = BASE_PAD.r * state.zoom;
+    ctx.fillStyle = flir ? "#222A34" : "#CFCBC0";
+    ctx.beginPath();
+    ctx.arc(bp.x, bp.y, bR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = flir ? "#7C8A99" : "#22252A";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = flir ? "#ECEEF0" : "#141619";
+    ctx.font = `700 ${Math.max(10, Math.round(state.zoom * 2.6))}px ui-monospace, monospace`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("H", bp.x, bp.y + 1);
+    ctx.textBaseline = "alphabetic";
+
+    // 4. Stranded Hikers (OP02: faint in optical, white-hot in FLIR!)
+    for (const h of state.hikers) {
+      const p = w2s(h.x, h.y);
+      if (flir) {
+        const g = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, 14);
+        g.addColorStop(0, "#FFF9E6");
+        g.addColorStop(0.4, "#FF9F2E");
+        g.addColorStop(1, "rgba(255, 159, 46, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 14, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = "rgba(85, 92, 82, 0.35)";
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (h.progress > 0 || h.locked) {
+        ctx.strokeStyle = h.locked ? "#38C172" : "#FF9F2E";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 16, -Math.PI / 2, -Math.PI / 2 + (h.progress / 2.0) * Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    // 5. True 2.5D Extruded Buildings (sorted by distance from camera)
+    const sortedB = [...BUILDINGS].sort((a, b) => {
+      const da = Math.hypot(a.x + a.w * 0.5 - state.camX, a.y + a.h * 0.5 - state.camY);
+      const db = Math.hypot(b.x + b.w * 0.5 - state.camX, b.y + b.h * 0.5 - state.camY);
+      return db - da;
+    });
+
+    for (const b of sortedB) {
+      const tl = w2s(b.x, b.y);
+      const bw = b.w * state.zoom, bh = b.h * state.zoom;
+      const cx = b.x + b.w * 0.5, cy = b.y + b.h * 0.5;
+
+      // Ground cast shadow
+      if (!flir) {
+        const shX = b.height * SUN_X * state.zoom * 0.45;
+        const shY = b.height * SUN_Y * state.zoom * 0.45;
+        ctx.fillStyle = "rgba(20, 24, 28, 0.16)";
+        ctx.fillRect(tl.x + shX, tl.y + shY, bw, bh);
+      }
+
+      // 2.5D perspective rooftop offset
+      const ox = (cx - state.camX) * b.height * 0.011 * state.zoom;
+      const oy = (cy - state.camY) * b.height * 0.011 * state.zoom;
+      const rx = tl.x + ox, ry = tl.y + oy;
+
+      // Extruded side walls
+      ctx.fillStyle = flir ? "#1E2630" : "#9FA3A8";
+      ctx.beginPath();
+      ctx.moveTo(tl.x, tl.y); ctx.lineTo(tl.x + bw, tl.y);
+      ctx.lineTo(rx + bw, ry); ctx.lineTo(rx, ry);
+      ctx.closePath(); ctx.fill();
+
+      ctx.fillStyle = flir ? "#1A2029" : "#888C91";
+      ctx.beginPath();
+      ctx.moveTo(tl.x + bw, tl.y); ctx.lineTo(tl.x + bw, tl.y + bh);
+      ctx.lineTo(rx + bw, ry + bh); ctx.lineTo(rx + bw, ry);
+      ctx.closePath(); ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(tl.x, tl.y + bh); ctx.lineTo(tl.x + bw, tl.y + bh);
+      ctx.lineTo(rx + bw, ry + bh); ctx.lineTo(rx, ry + bh);
+      ctx.closePath(); ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(tl.x, tl.y); ctx.lineTo(tl.x, tl.y + bh);
+      ctx.lineTo(rx, ry + bh); ctx.lineTo(rx, ry);
+      ctx.closePath(); ctx.fill();
+
+      // Rooftop slab
+      ctx.fillStyle = flir ? "#27313D" : "#D6D4CC";
+      ctx.strokeStyle = flir ? "#3D4B5C" : "#6E7175";
+      ctx.lineWidth = 1;
+      ctx.fillRect(rx, ry, bw, bh);
+      ctx.strokeRect(rx, ry, bw, bh);
+
+      // Rooftop HVAC unit (glows warm in FLIR)
+      if (b.hasHvac) {
+        const hx = rx + 6, hy = ry + 6;
+        ctx.fillStyle = flir ? "#D97B29" : "#AEACA4";
+        ctx.fillRect(hx, hy, Math.min(18, bw * 0.22), Math.min(12, bh * 0.2));
+      }
+
+      // Hospital Rooftop Helipad
+      if (b.hasHelipad) {
+        const hcx = rx + bw * 0.5, hcy = ry + bh * 0.5;
+        const hr = Math.min(bw, bh) * 0.34;
+        ctx.strokeStyle = flir ? "#FF9F2E" : "#D9431C";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(hcx, hcy, hr, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = flir ? "#FF9F2E" : "#D9431C";
+        ctx.font = "700 13px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("H", hcx, hcy + 1);
+        ctx.textBaseline = "alphabetic";
+      }
+
+      // Height stamp
+      ctx.fillStyle = flir ? "#9BA6B2" : "#55585C";
+      ctx.font = "600 9px ui-monospace, monospace";
+      ctx.textAlign = "right";
+      ctx.fillText(b.label, rx + bw - 5, ry + bh - 5);
+    }
+
+    // 6. Active Radar No-Fly Zones (OP03)
+    for (const r of state.radars) {
+      const p = w2s(r.x, r.y);
+      const rad = r.r * state.zoom;
+      ctx.fillStyle = "rgba(217, 67, 28, 0.10)";
+      ctx.strokeStyle = "rgba(217, 67, 28, 0.65)";
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Sweeping radar wedge
+      ctx.fillStyle = "rgba(217, 67, 28, 0.24)";
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.arc(p.x, p.y, rad, r.angle, r.angle + r.sweepArc);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 7. Sequential Aerial Checkpoints / Slalom Gates (OP03, OP04)
+    const activeIdx = state.gates.findIndex(g => !g.passed);
+    state.gates.forEach((g, idx) => {
+      const p = w2s(g.x, g.y);
+      const rad = g.r * state.zoom;
+      const isNext = idx === activeIdx;
+      ctx.strokeStyle = g.passed ? "#1B8754" : isNext ? (flir ? "#FF9F2E" : "#D9431C") : "rgba(120,126,132,0.45)";
+      ctx.lineWidth = isNext ? 2.2 : 1.2;
+      ctx.setLineDash(isNext ? [] : [4, 4]);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.font = "700 10px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(`G${idx + 1} [${g.minZ}-${g.maxZ}m]`, p.x, p.y - rad - 5);
+    });
+
+    // 8. Sandbox Waypoints
+    if (state.waypoints.length > 0) {
+      ctx.strokeStyle = flir ? "#FF9F2E" : "#D9431C";
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      state.waypoints.forEach((wp, i) => {
+        const p = w2s(wp.x, wp.y);
+        if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+      state.waypoints.forEach((wp, i) => {
+        const p = w2s(wp.x, wp.y);
+        ctx.fillStyle = flir ? "#FF9F2E" : "#D9431C";
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillText(`WP${i + 1}`, p.x + 12, p.y - 6);
+      });
+    }
+
+    // 9. Medical Payload Crate (OP01)
+    if (state.payload) {
+      const p = state.payload;
+      const ps = w2s(p.x, p.y);
+      if (p.carried) {
+        const ds = w2s(state.x, state.y);
+        ctx.strokeStyle = flir ? "#ECEEF0" : "#141619";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(ds.x, ds.y);
+        ctx.lineTo(ps.x, ps.y);
+        ctx.stroke();
+      }
+      ctx.fillStyle = flir ? "#FFB03B" : "#D9431C";
+      ctx.fillRect(ps.x - 6, ps.y - 6, 12, 12);
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(ps.x - 3, ps.y); ctx.lineTo(ps.x + 3, ps.y);
+      ctx.moveTo(ps.x, ps.y - 3); ctx.lineTo(ps.x, ps.y + 3);
+      ctx.stroke();
+    }
+
+    // 10. Particles (Dust, Water Ripples, Collision Sparks)
+    for (const pt of state.particles) {
+      const p = w2s(pt.x, pt.y);
+      const a = clamp(pt.life / pt.maxLife, 0, 1);
+      if (pt.type === "spark") {
+        ctx.fillStyle = `rgba(255, 165, 45, ${a})`;
+        ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+      } else if (pt.type === "ripple") {
+        ctx.strokeStyle = `rgba(255, 255, 255, ${a * 0.45})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, (1 - a) * 14 + 3, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = flir ? `rgba(180,195,210,${a * 0.25})` : `rgba(130,124,110,${a * 0.35})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 11. Drifting Wind Streaks
+    const wRad = degToRad(state.windDir + 180);
+    ctx.strokeStyle = flir ? "rgba(255, 255, 255, 0.14)" : "rgba(20, 22, 25, 0.14)";
+    ctx.lineWidth = 1;
+    for (const s of state.windStreaks) {
+      const p = w2s(s.x, s.y);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x + Math.sin(wRad) * s.len * state.zoom * 0.35, p.y - Math.cos(wRad) * s.len * state.zoom * 0.35);
+      ctx.stroke();
+    }
+
+    // 12. Drone Cast Shadow (projects dynamically onto rooftop or ground!)
+    const dp = w2s(state.x, state.y);
+    const surfElev = getSurfaceElevation(state.x, state.y);
+    const agl = Math.max(0, state.z - surfElev);
+    const dScale = clamp(0.85 + state.z * 0.015, 0.85, 1.55);
+
+    if (!flir) {
+      const shX = dp.x + agl * SUN_X * state.zoom * 0.45 + 3;
+      const shY = dp.y + agl * SUN_Y * state.zoom * 0.45 + 3;
+      ctx.fillStyle = "rgba(18, 20, 24, 0.22)";
+      ctx.beginPath();
+      ctx.ellipse(shX, shY, 13 * dScale, 9 * dScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 13. Articulated Carbon-Frame Quadcopter
+    ctx.save();
+    ctx.translate(dp.x, dp.y);
+    ctx.scale(dScale, dScale);
+    ctx.rotate(degToRad(state.heading));
+    ctx.scale(1 - Math.abs(state.roll) * 0.005, 1 - Math.abs(state.pitch) * 0.005);
+
+    // Heading sight cone
+    ctx.fillStyle = flir ? "rgba(255, 159, 46, 0.14)" : "rgba(217, 67, 28, 0.12)";
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.lineTo(-14, -46);
+    ctx.lineTo(14, -46);
+    ctx.closePath();
+    ctx.fill();
+
+    // Carbon X-arms
+    ctx.strokeStyle = flir ? "#ECEEF0" : "#1B1E22";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-15, -13); ctx.lineTo(15, 13);
+    ctx.moveTo(-15, 13);  ctx.lineTo(15, -13);
+    ctx.stroke();
+
+    // 4 Rotors + Motion-blurred discs + Nav LEDs
+    const rotors = [[-15, -13, 1, "#1B8754"], [15, -13, -1, "#D9431C"], [-15, 13, -1, "#ECEEF0"], [15, 13, 1, "#ECEEF0"]];
+    for (const [rx, ry, dir, led] of rotors) {
+      ctx.beginPath();
+      ctx.arc(rx, ry, 8.5, 0, Math.PI * 2);
+      ctx.strokeStyle = flir ? "rgba(236,238,240,0.35)" : "rgba(20,22,25,0.28)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      if (state.rpm > 0.04) {
+        const a = state.rotorAngle * dir;
+        ctx.beginPath();
+        ctx.arc(rx, ry, 7, a, a + 1.6);
+        ctx.strokeStyle = flir ? "#ECEEF0" : "#141619";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = led;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Central Chassis
+    ctx.fillStyle = flir ? "#FFB03B" : "#22252A";
+    ctx.fillRect(-5.5, -8, 11, 16);
+    ctx.fillStyle = "#D9431C";
+    ctx.beginPath();
+    ctx.moveTo(0, -13); ctx.lineTo(-4, -7); ctx.lineTo(4, -7);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+
+    // 14. FLIR Optical Reticle Overlay
+    if (flir) {
+      ctx.strokeStyle = "rgba(255, 159, 46, 0.35)";
+      ctx.lineWidth = 1;
+      const cx = viewW * 0.5, cy = viewH * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(cx - 26, cy); ctx.lineTo(cx - 10, cy);
+      ctx.moveTo(cx + 10, cy); ctx.lineTo(cx + 26, cy);
+      ctx.moveTo(cx, cy - 26); ctx.lineTo(cx, cy - 10);
+      ctx.moveTo(cx, cy + 10); ctx.lineTo(cx, cy + 26);
+      ctx.stroke();
+    }
+  }
+
+  function renderCompass() {
+    const flir = state.camType === "flir";
+    const w = 168, h = 16;
+    cCtx.clearRect(0, 0, w, h);
+    const mid = w * 0.5, pxPerDeg = 2.0;
+    const labels = { 0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SW", 270: "W", 315: "NW" };
+    cCtx.font = "600 9px ui-monospace, monospace";
+    cCtx.textAlign = "center";
+
+    for (let d = Math.floor(state.heading - 45); d <= Math.ceil(state.heading + 45); d += 5) {
+      const nd = normAngle(d);
+      const x = mid + (d - state.heading) * pxPerDeg;
+      cCtx.strokeStyle = flir ? "rgba(236,238,240,0.28)" : "rgba(20,22,25,0.25)";
+      cCtx.beginPath();
+      cCtx.moveTo(x, h); cCtx.lineTo(x, nd % 15 === 0 ? h - 6 : h - 3);
+      cCtx.stroke();
+      if (labels[nd]) {
+        cCtx.fillStyle = nd === 0 ? (flir ? "#FF9F2E" : "#D9431C") : (flir ? "#ECEEF0" : "#141619");
+        cCtx.fillText(labels[nd], x, h - 7);
+      }
+    }
+  }
+
+  function renderRadar() {
+    const flir = state.camType === "flir";
+    const s = 264, cx = 132, cy = 132, r = 126;
+    rCtx.clearRect(0, 0, s, s);
+    rCtx.save();
+    rCtx.beginPath();
+    rCtx.arc(cx, cy, r, 0, Math.PI * 2);
+    rCtx.clip();
+
+    rCtx.fillStyle = flir ? "#101419" : "#EAE7DE";
+    rCtx.fillRect(0, 0, s, s);
+
+    const mapScale = 0.85;
+    const mx = x => cx + (x - state.x) * mapScale;
+    const my = y => cy + (y - state.y) * mapScale;
+
+    // Buildings
+    rCtx.fillStyle = flir ? "#2A3441" : "#B5B2A8";
+    for (const b of BUILDINGS) {
+      rCtx.fillRect(mx(b.x), my(b.y), b.w * mapScale, b.h * mapScale);
+    }
+
+    // Radars
+    rCtx.fillStyle = "rgba(217, 67, 28, 0.25)";
+    for (const rd of state.radars) {
+      rCtx.beginPath();
+      rCtx.arc(mx(rd.x), my(rd.y), rd.r * mapScale, 0, Math.PI * 2);
+      rCtx.fill();
+    }
+
+    // Home Pad
+    rCtx.fillStyle = "#1B8754";
+    rCtx.beginPath();
+    rCtx.arc(mx(BASE_PAD.x), my(BASE_PAD.y), 4.5, 0, Math.PI * 2);
+    rCtx.fill();
+
+    // Active Objective Marker
+    rCtx.fillStyle = flir ? "#FF9F2E" : "#D9431C";
+    if (state.opId === "OP01" && state.payload && !state.payload.delivered) {
+      const tx = state.payload.carried ? BUILDINGS[0].x + 15 : state.payload.x;
+      const ty = state.payload.carried ? BUILDINGS[0].y + 12 : state.payload.y;
+      rCtx.beginPath(); rCtx.arc(mx(tx), my(ty), 5, 0, Math.PI * 2); rCtx.fill();
+    }
+    for (const g of state.gates) {
+      if (!g.passed) {
+        rCtx.beginPath(); rCtx.arc(mx(g.x), my(g.y), 4.5, 0, Math.PI * 2); rCtx.fill();
+        break;
+      }
+    }
+
+    // Range rings
+    rCtx.strokeStyle = flir ? "rgba(255,255,255,0.12)" : "rgba(20,22,25,0.14)";
+    rCtx.lineWidth = 1;
+    rCtx.beginPath(); rCtx.arc(cx, cy, 42, 0, Math.PI * 2); rCtx.stroke();
+    rCtx.beginPath(); rCtx.arc(cx, cy, 84, 0, Math.PI * 2); rCtx.stroke();
+
+    // Drone center arrow
+    rCtx.translate(cx, cy);
+    rCtx.rotate(degToRad(state.heading));
+    rCtx.fillStyle = flir ? "#ECEEF0" : "#141619";
+    rCtx.beginPath();
+    rCtx.moveTo(0, -8); rCtx.lineTo(-5, 6); rCtx.lineTo(5, 6);
+    rCtx.closePath(); rCtx.fill();
+    rCtx.restore();
+  }
+
+  /* ==========================================================================
+     12. THROTTLED DOM TELEMETRY (~15 Hz)
+     ========================================================================== */
+  function updateHUD() {
+    const spdKmh = Math.hypot(state.vx, state.vy) * 3.6;
+    const agl = Math.max(0, state.z - getSurfaceElevation(state.x, state.y));
+    const m = Math.floor(state.elapsed / 60);
+    const s = Math.floor(state.elapsed % 60);
+
+    $("hudTimer").textContent = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    $("hudScore").textContent = Math.round(state.score);
+    $("hudHdg").textContent = `${String(Math.round(state.heading)).padStart(3, "0")}° ${cardinal(state.heading)}`;
+    $("hudWindSpd").textContent = state.windSpd.toFixed(1);
+    $("hudWindArrow").style.transform = `rotate(${state.windDir + 180}deg)`;
+
+    $("hudAlt").textContent = state.z.toFixed(1);
+    $("hudAgl").textContent = `AGL ${agl.toFixed(1)}m`;
+    $("hudSpd").textContent = spdKmh.toFixed(1);
+    $("hudVz").textContent = `${state.vz >= 0 ? "+" : ""}${state.vz.toFixed(1)} m/s`;
+    $("hudBatt").textContent = Math.round(state.battery);
+    $("hudHull").textContent = Math.round(state.hull);
+    $("hudPayloadTag").textContent = state.payload && state.payload.carried ? "LOADED" : "NO LOAD";
+    $("hudStateTag").textContent = state.airborne ? (state.autoPhase || "FLY") : "STBY";
+
+    $("barClearance").style.width = `${clamp((agl / 25) * 100, 0, 100)}%`;
+    $("barBatt").style.width = `${state.battery}%`;
+    $("barBatt").style.background = state.battery < 20 ? "var(--danger)" : state.battery < 40 ? "var(--amber)" : "var(--green)";
+    $("barHull").style.width = `${state.hull}%`;
+    $("barHull").style.background = state.hull < 35 ? "var(--danger)" : "var(--green)";
+
+    $("btnTakeoff").textContent = state.airborne ? "LAND" : "TAKE OFF";
+    $("btnTakeoff").classList.toggle("primary", !state.airborne);
+    $("btnWinch").classList.toggle("active", !!(state.payload && state.payload.carried));
+
+    const sp = $("smartPrompt");
+    sp.textContent = state.prompt || "";
+    sp.classList.toggle("visible", !!state.prompt);
+    sp.classList.toggle("warn", state.promptWarn);
+  }
+
+  /* ==========================================================================
+     13. UI BINDINGS & OPERATIONS GRID
+     ========================================================================== */
+  function renderOpsGrid() {
+    const rec = loadRecords();
+    $("opsGrid").innerHTML = OPERATIONS.map(op => {
+      const r = rec[op.id];
+      const best = r ? `BEST: ${r.score} · RANK ${r.rank}` : "NO RECORD";
+      return `<button class="op-card" data-op="${op.id}">
+        <div class="op-card-top">
+          <span style="color:var(--accent);font-weight:700">${op.code}</span>
+          <span class="op-tag">${op.diff}</span>
+        </div>
+        <h3>${op.name}</h3>
+        <p>${op.desc}</p>
+        <div class="op-card-foot">
+          <span>WIND ${op.windSpd}m/s</span>
+          <span class="rank-pill">${best}</span>
+        </div>
+      </button>`;
+    }).join("");
+  }
+
+  $("opsGrid").addEventListener("click", e => {
+    const card = e.target.closest("[data-op]");
+    if (card) { audio.unlock(); startOperation(card.dataset.op); }
+  });
+
+  $("btnMissions").addEventListener("click", () => {
+    state.paused = true;
+    renderOpsGrid();
+    $("modalOps").classList.add("open");
+  });
+  $("btnCloseOps").addEventListener("click", () => {
+    $("modalOps").classList.remove("open");
+    state.paused = false;
+  });
+  $("btnRestart").addEventListener("click", () => startOperation(state.opId));
+  $("btnDebriefRetry").addEventListener("click", () => startOperation(state.opId));
+  $("btnDebriefOps").addEventListener("click", () => {
+    $("modalDebrief").classList.remove("open");
+    renderOpsGrid();
+    $("modalOps").classList.add("open");
+  });
+
+  $("btnControls").addEventListener("click", () => $("modalControls").classList.add("open"));
+  $("btnCloseControls").addEventListener("click", () => $("modalControls").classList.remove("open"));
+
+  $("btnAudio").addEventListener("click", () => {
+    $("btnAudio").classList.toggle("active", audio.toggle());
+  });
+  $("btnSticks").addEventListener("click", () => {
+    const v = $("sticksLayer").classList.toggle("visible");
+    $("btnSticks").classList.toggle("active", v);
+  });
+  $("btnCamToggle").addEventListener("click", () => {
+    setCameraType(state.camType === "topo" ? "flir" : "topo");
+  });
+
+  $("modeGroup").addEventListener("click", e => {
+    const b = e.target.closest("[data-mode]");
+    if (!b) return;
+    state.mode = b.dataset.mode;
+    document.querySelectorAll("#modeGroup .seg-btn").forEach(x => x.classList.toggle("active", x === b));
+  });
+
+  $("btnTakeoff").addEventListener("click", cmdTakeoffLand);
+  $("btnWinch").addEventListener("click", cmdWinch);
+  $("btnRth").addEventListener("click", cmdRth);
+  $("btnZoomIn").addEventListener("click", () => { state.zoom = clamp(state.zoom * 1.2, 4.5, 16); });
+  $("btnZoomOut").addEventListener("click", () => { state.zoom = clamp(state.zoom * 0.82, 4.5, 16); });
+
+  $("sbWindSpd").addEventListener("input", e => {
+    state.windSpd = parseFloat(e.target.value);
+    $("sbWindSpdVal").textContent = `${state.windSpd.toFixed(1)}m/s`;
+  });
+  $("sbWindDir").addEventListener("input", e => {
+    state.windDir = parseInt(e.target.value, 10);
+    $("sbWindDirVal").textContent = `${String(state.windDir).padStart(3, "0")}°`;
+  });
+
+  // Keyboard bindings
+  window.addEventListener("keydown", e => {
+    const k = e.key.toLowerCase();
+    if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) e.preventDefault();
+    if (k === "escape") {
+      if ($("modalControls").classList.contains("open")) { $("modalControls").classList.remove("open"); return; }
+      const isOpen = $("modalOps").classList.toggle("open");
+      state.paused = isOpen;
+      if (isOpen) renderOpsGrid();
+      return;
+    }
+    if (state.paused) return;
+    keys.add(k);
+    if (k === "t") cmdTakeoffLand();
+    else if (k === "g") cmdWinch();
+    else if (k === "v") setCameraType(state.camType === "topo" ? "flir" : "topo");
+    else if (k === "h") cmdRth();
+    else if (k === " ") { state.vx *= 0.15; state.vy *= 0.15; state.vz *= 0.15; state.autoPhase = null; }
+    else if (k === "1" || k === "2" || k === "3") {
+      const m = ["GPS", "SPORT", "ACRO"][parseInt(k, 10) - 1];
+      state.mode = m;
+      document.querySelectorAll("#modeGroup .seg-btn").forEach(x => x.classList.toggle("active", x.dataset.mode === m));
+    }
+  });
+  window.addEventListener("keyup", e => keys.delete(e.key.toLowerCase()));
+  window.addEventListener("blur", () => keys.clear());
+
+  // Mouse wheel zoom & Shift+Click sandbox waypoints
+  canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    state.zoom = clamp(state.zoom * (e.deltaY < 0 ? 1.1 : 0.9), 4.5, 16);
+  }, { passive: false });
+
+  canvas.addEventListener("pointerdown", e => {
+    if (state.opId === "FREE" && e.shiftKey) {
+      const w = s2w(e.clientX, e.clientY);
+      state.waypoints.push({ x: clamp(w.x, -HALF_W + 4, HALF_W - 4), y: clamp(w.y, -HALF_H + 4, HALF_H - 4), z: Math.max(16, state.z) });
+      if (state.airborne) state.autoPhase = "WP";
+      updateObjectivesDOM();
+    }
+  });
+
+  // Virtual Joysticks
+  function bindStick(pad, knob, cb) {
+    let pid = null;
+    const maxR = 34;
+    const move = (cx, cy) => {
+      const r = pad.getBoundingClientRect();
+      let dx = cx - (r.left + r.width * 0.5), dy = cy - (r.top + r.height * 0.5);
+      const d = Math.hypot(dx, dy);
+      if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      cb(dx / maxR, -dy / maxR);
+    };
+    pad.addEventListener("pointerdown", e => { pid = e.pointerId; pad.setPointerCapture(pid); move(e.clientX, e.clientY); });
+    pad.addEventListener("pointermove", e => { if (e.pointerId === pid) move(e.clientX, e.clientY); });
+    const end = e => { if (e.pointerId !== pid) return; pid = null; knob.style.transform = "translate(0,0)"; cb(0, 0); };
+    pad.addEventListener("pointerup", end);
+    pad.addEventListener("pointercancel", end);
+  }
+  bindStick($("stickLeft"), $("knobLeft"), (x, y) => { sticks.yaw = x; sticks.thr = y; });
+  bindStick($("stickRight"), $("knobRight"), (x, y) => { sticks.mx = x; sticks.my = y; });
+
+  /* ==========================================================================
+     14. MAIN ANIMATION LOOP
+     ========================================================================== */
+  let lastT = performance.now(), hudAccum = 0;
+
+  function loop(now) {
+    const dt = clamp((now - lastT) / 1000, 0.001, 0.05);
+    lastT = now;
+
+    stepPhysics(dt);
+    renderWorld();
+    renderCompass();
+    renderRadar();
+
+    hudAccum += dt;
+    if (hudAccum >= 0.066) {
+      hudAccum = 0;
+      updateHUD();
+    }
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener("load", () => {
+    resize();
+    renderOpsGrid();
+    startOperation("OP01");
+    state.paused = true;
+    $("modalOps").classList.add("open");
+    requestAnimationFrame(loop);
+  });
+})();
+</script>
+</body>
+</html>
