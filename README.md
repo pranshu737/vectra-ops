@@ -2,7 +2,7 @@
 
 A zero-dependency, browser-based 2.5D quadcopter flight simulator and tactical operations game built with pure HTML5 Canvas, vanilla JavaScript, and procedural Web Audio.
 
-**[Play Live Demo]((https://pranshu737.github.io/vectra-ops/))**
+**[Play Live Demo](https://pranshu737.github.io/vectra-ops/)**
 
 ## Core Engineering & Features
 - **True 2.5D Altitude & Collision Physics:** Extruded urban architecture (`10m–26m`) with altitude-aware occlusion, rooftop helipad landings, quadratic drag, ground-effect downwash, and urban wind-shear corridors.
